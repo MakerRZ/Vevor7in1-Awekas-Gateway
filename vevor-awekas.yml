@@ -1,0 +1,520 @@
+# CC1101 working, BME280 integrated.
+# BME280 measurements are updated after receiving a weather telegram.
+# BME280 temperature offset: 0°C.
+# Indoor dew point is calculated using BME280 values.
+# Outdoor dew point is calculated using VEVOR values.
+# Daily rainfall is calculated from the cumulative rain counter.
+# Weather data is uploaded to AWEKAS via HTTPS (see upload_interval).
+#
+# Required in secrets.yaml (never commit that file):
+#   wetterstation__encryption_key, wifi_ssid, wifi_password,
+#   awekas_user, awekas_pw
+#
+# Setup guide: README.md
+
+substitutions:
+  # Height of the BME280 above sea level in metres.
+  # -1 = not set yet, air pressure is then not sent to AWEKAS.
+  altitude_m: "-1"
+  # AWEKAS asks for at least 60 seconds between uploads.
+  upload_interval: 5min
+  # AWEKAS login: user name (not the station number) and password.
+  awekas_user: !secret awekas_user
+  awekas_pw: !secret awekas_pw
+
+esphome:
+  name: weatherstation
+  friendly_name: WeatherStation7in1
+
+esp32:
+  board: esp32-c3-devkitm-1
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  logs:
+    # These messages can contain the full URL including the password.
+    http_request: NONE
+    http_request.idf: NONE
+
+api:
+  encryption:
+    key: !secret wetterstation__encryption_key
+  # Keep running (and uploading) when Home Assistant is not reachable.
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+  ap:
+    ssid: "Weather Station Fallback"
+
+captive_portal:
+
+web_server:
+  port: 80
+  version: 2
+
+http_request:
+  verify_ssl: true
+  buffer_size_tx: 1024
+
+time:
+  - platform: sntp
+    id: ha_time
+    timezone: Europe/Berlin
+    servers:
+      - de.pool.ntp.org
+      - pool.ntp.org
+      - time.google.com
+
+globals:
+  - id: last_telegram_ms
+    type: uint32_t
+    initial_value: '0'
+    restore_value: false
+
+  - id: telegram_received
+    type: bool
+    initial_value: 'false'
+    restore_value: false
+
+  # Daily rainfall, survives a restart
+  - id: rain_day_sum
+    type: float
+    initial_value: '0.0'
+    restore_value: true
+
+  - id: rain_last_total
+    type: float
+    initial_value: '-1.0'
+    restore_value: true
+
+  - id: rain_day
+    type: int
+    initial_value: '-1'
+    restore_value: true
+
+  # Strongest gust since the last successful upload, -1 = none yet
+  - id: gust_peak
+    type: float
+    initial_value: '-1.0'
+    restore_value: false
+
+  - id: gust_peak_ms
+    type: uint32_t
+    initial_value: '0'
+    restore_value: false
+
+  - id: gust_peak_day
+    type: int
+    initial_value: '-1'
+    restore_value: false
+
+# --------------------------------------------------
+# I2C - BME280
+# --------------------------------------------------
+
+i2c:
+  sda: GPIO8
+  scl: GPIO6
+  frequency: 50kHz
+  scan: true
+
+# --------------------------------------------------
+# SENSORS
+# --------------------------------------------------
+
+sensor:
+
+  # BME280 - Indoor measurements
+  - platform: bme280_i2c
+    id: bme280_sensor
+    address: 0x76
+    update_interval: never
+
+    temperature:
+      name: "Indoor Temperature"
+      id: bme280_temperature
+      oversampling: 16x
+      filters:
+        - offset: 0.0
+
+    pressure:
+      name: "Air Pressure"
+      id: bme280_pressure
+      oversampling: 16x
+      filters:
+        - offset: 0.0
+
+    humidity:
+      name: "Indoor Humidity"
+      id: bme280_humidity
+      oversampling: 16x
+      filters:
+        - offset: 0.0
+      on_value:
+        then:
+          - script.execute: calculate_indoor_dew_point
+
+  # Indoor dew point - calculated from BME280 values
+  - platform: template
+    name: "Indoor Dew Point"
+    id: indoor_dew_point
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+
+  # Outdoor dew point - calculated from VEVOR values
+  - platform: template
+    name: "Outdoor Dew Point"
+    id: outdoor_dew_point
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+
+  # Daily rainfall - calculated from the cumulative VEVOR counter
+  - platform: template
+    name: "Daily Rainfall"
+    id: rain_today
+    unit_of_measurement: "mm"
+    device_class: precipitation
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+
+# --------------------------------------------------
+# STATUS SENSORS
+# --------------------------------------------------
+
+binary_sensor:
+  - platform: template
+    name: "Weather Telegram Reception"
+    id: telegram_status
+    device_class: connectivity
+
+text_sensor:
+  - platform: template
+    name: "Last Weather Telegram"
+    id: last_telegram
+    icon: mdi:clock-check-outline
+    update_interval: never
+
+# --------------------------------------------------
+# INDOOR DEW POINT CALCULATION
+# --------------------------------------------------
+
+script:
+
+  - id: calculate_indoor_dew_point
+    mode: restart
+    then:
+      - lambda: |-
+          if (!id(bme280_temperature).has_state() ||
+              !id(bme280_humidity).has_state())
+            return;
+
+          float temperature = id(bme280_temperature).state;
+          float humidity = id(bme280_humidity).state;
+
+          if (!std::isfinite(temperature) ||
+              !std::isfinite(humidity))
+            return;
+
+          if (humidity <= 0.0 || humidity > 100.0)
+            return;
+
+          const float a = 17.62;
+          const float b = 243.12;
+
+          float gamma =
+            std::log(humidity / 100.0) +
+            (a * temperature) / (b + temperature);
+
+          float dew_point =
+            (b * gamma) / (a - gamma);
+
+          if (std::isfinite(dew_point)) {
+            id(indoor_dew_point).publish_state(dew_point);
+          }
+
+# --------------------------------------------------
+# TELEGRAM RECEPTION STATUS
+# --------------------------------------------------
+
+interval:
+  - interval: 10s
+    then:
+      - lambda: |-
+          bool reception_ok =
+            id(telegram_received) &&
+            (millis() - id(last_telegram_ms) < 360000);
+
+          id(telegram_status).publish_state(reception_ok);
+
+  # ------------------------------------------------
+  # AWEKAS UPLOAD
+  # ------------------------------------------------
+  - interval: ${upload_interval}
+    startup_delay: 30s
+    then:
+      - if:
+          condition:
+            # Only upload with a valid clock and a telegram from the last 6 minutes.
+            lambda: |-
+              return id(ha_time).utcnow().is_valid() &&
+                     id(telegram_received) &&
+                     (millis() - id(last_telegram_ms) < 360000);
+          then:
+            - http_request.get:
+                url: !lambda |-
+                  auto encode = [](const std::string &in) {
+                    std::string out;
+                    char buf[4];
+                    for (unsigned char c : in) {
+                      if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+                        out += (char) c;
+                      } else {
+                        snprintf(buf, sizeof(buf), "%%%02X", c);
+                        out += buf;
+                      }
+                    }
+                    return out;
+                  };
+
+                  std::string url = "https://ws.awekas.at/weatherstation/updateweatherstation.php";
+                  url += "?ID=" + encode(R"cred(${awekas_user})cred");
+                  url += "&PASSWORD=" + encode(R"cred(${awekas_pw})cred");
+
+                  char stamp[24];
+                  id(ha_time).utcnow().strftime(stamp, sizeof(stamp), "%Y-%m-%d+%H:%M:%S");
+                  url += "&dateutc=";
+                  url += stamp;
+
+                  // Values without a valid reading are left out.
+                  auto add = [&url](const char *key, float value, int decimals) {
+                    if (!std::isfinite(value))
+                      return;
+                    char buf[48];
+                    snprintf(buf, sizeof(buf), "&%s=%.*f", key, decimals, value);
+                    url += buf;
+                  };
+
+                  const float temp_c = id(outdoor_temperature).state;
+                  add("tempf", temp_c * 1.8f + 32.0f, 2);
+                  add("dewptf", id(outdoor_dew_point).state * 1.8f + 32.0f, 2);
+                  add("humidity", id(outdoor_humidity).state, 0);
+                  add("windspeedmph", id(wind_speed).state / 1.609344f, 2);
+                  // Strongest gust since the last upload, but never from yesterday
+                  const int today = id(ha_time).now().day_of_year;
+                  const bool use_peak = id(gust_peak) >= 0.0f && id(gust_peak_day) == today;
+                  const float gust = use_peak ? id(gust_peak) : id(wind_gust).state;
+                  add("windgustmph", gust / 1.609344f, 2);
+                  add("winddir", id(wind_direction).state, 0);
+                  // Shortly after midnight the sensor still holds yesterday's rain
+                  // until the next telegram arrives, so send zero in that case.
+                  if (std::isfinite(id(rain_today).state))
+                    add("dailyrainin", id(rain_day) == today ? id(rain_today).state / 25.4f : 0.0f, 3);
+                  add("UV", id(uv_index).state, 0);
+                  // Approximation: 126.7 lux per W/m2 (sunlight)
+                  add("solarradiation", id(illuminance).state / 126.7f, 1);
+
+                  // Reduce station pressure to sea level, hPa -> inHg
+                  const float altitude = ${altitude_m};
+                  if (altitude >= 0.0f) {
+                    const float lapse = 0.0065f * altitude;
+                    const float sea_level = id(bme280_pressure).state *
+                      powf(1.0f - lapse / (temp_c + lapse + 273.15f), -5.257f);
+                    add("baromin", sea_level / 33.8639f, 3);
+                  }
+                  return url;
+                on_response:
+                  then:
+                    - lambda: |-
+                        ESP_LOGI("awekas", "Server answered with HTTP %d", response->status_code);
+                        if (response->status_code >= 200 && response->status_code < 300)
+                          id(gust_peak) = -1.0f;
+                on_error:
+                  then:
+                    - logger.log:
+                        level: WARN
+                        tag: awekas
+                        format: "Upload failed"
+
+# --------------------------------------------------
+# VEVOR 7-IN-1 RECEPTION
+# --------------------------------------------------
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/MakerRZ/Vevor7in1-Awekas-Gateway.git
+      ref: main
+      path: components
+    refresh: 0s
+    components:
+      - vevor_decoder
+
+spi:
+  clk_pin: GPIO4
+  miso_pin: GPIO5
+  mosi_pin: GPIO2
+  interface: hardware
+
+cc1101:
+  id: radio
+  cs_pin: GPIO10
+  gdo0_pin: GPIO1
+
+  frequency: 868.40MHz
+  modulation_type: 2-FSK
+  symbol_rate: 11260
+  fsk_deviation: 38kHz
+  filter_bandwidth: 203kHz
+  foc_bs_cs_gate: false
+
+  packet_mode: true
+  packet_length: 21
+
+  sync1: 0xCA
+  sync0: 0x54
+
+vevor_decoder:
+  cc1101_id: radio
+  # Set this once you have seen your station's id in the logs, so a neighbour's station cannot feed data into your sensors.
+  #sensor_id: 0x1A2B
+
+  temperature:
+    name: "Outdoor Temperature"
+    id: outdoor_temperature
+    on_value:
+      then:
+        - lambda: |-
+            id(last_telegram_ms) = millis();
+            id(telegram_received) = true;
+
+        - text_sensor.template.publish:
+            id: last_telegram
+            state: !lambda |-
+              auto now = id(ha_time).now();
+
+              if (!now.is_valid())
+                return std::string("Time not synchronized");
+
+              return now.strftime("%H:%M:%S");
+
+        # Update BME280 after every received weather telegram
+        - component.update: bme280_sensor
+
+  humidity:
+    name: "Outdoor Humidity"
+    id: outdoor_humidity
+    on_value:
+      then:
+        - lambda: |-
+            if (!id(outdoor_temperature).has_state())
+              return;
+
+            float temperature = id(outdoor_temperature).state;
+            float humidity = x;
+
+            if (!std::isfinite(temperature) ||
+                !std::isfinite(humidity))
+              return;
+
+            if (humidity <= 0.0 || humidity > 100.0)
+              return;
+
+            const float a = 17.62;
+            const float b = 243.12;
+
+            float gamma =
+              std::log(humidity / 100.0) +
+              (a * temperature) / (b + temperature);
+
+            float dew_point =
+              (b * gamma) / (a - gamma);
+
+            if (std::isfinite(dew_point)) {
+              id(outdoor_dew_point).publish_state(dew_point);
+            }
+
+  wind_speed:
+    name: "Wind Speed"
+    id: wind_speed
+
+  wind_gust:
+    name: "Wind Gust"
+    id: wind_gust
+    on_value:
+      then:
+        - lambda: |-
+            // Remember the strongest gust until it has been uploaded. Start
+            // again on a new day or when the peak is older than 15 minutes.
+            const int today = id(ha_time).now().day_of_year;
+            const bool outdated = id(gust_peak_day) != today ||
+                                  millis() - id(gust_peak_ms) > 900000;
+            if (id(gust_peak) < 0.0f || outdated || x > id(gust_peak)) {
+              id(gust_peak) = x;
+              id(gust_peak_ms) = millis();
+              id(gust_peak_day) = today;
+            }
+
+  wind_direction:
+    name: "Wind Direction"
+    id: wind_direction
+
+  # Original cumulative rainfall sensor
+  rain:
+    name: "Rain Total"
+    id: rain_total
+    on_value:
+      then:
+        - lambda: |-
+            auto now = id(ha_time).now();
+            if (!now.is_valid())
+              return;
+
+            // New day: start again at zero
+            if (id(rain_day) != now.day_of_year) {
+              id(rain_day) = now.day_of_year;
+              id(rain_day_sum) = 0.0f;
+            }
+
+            // Add the increase since the last telegram. After a battery change
+            // the counter restarts at zero, so a lower value sets a new base.
+            if (id(rain_last_total) >= 0.0f && x > id(rain_last_total))
+              id(rain_day_sum) += x - id(rain_last_total);
+            id(rain_last_total) = x;
+
+            id(rain_today).publish_state(id(rain_day_sum));
+
+  uv_index:
+    name: "UV Index"
+    id: uv_index
+
+  illuminance:
+    name: "Illuminance"
+    id: illuminance
+
+  battery_low:
+    name: "Weather Station Low Battery"
+
+  rssi:
+    name: "Weather Station Signal Strength"
+
+  frequency_offset:
+    name: "Weather Station Frequency Offset"
+
+  link_quality:
+    name: "Weather Station Link Quality"
