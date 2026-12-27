@@ -37,7 +37,7 @@ Vevor outdoor sensor --868 MHz--> CC1101 + ESP32-C3 --HTTPS--> AWEKAS
 ## Setup
 
 1. Register at AWEKAS and select **WU Fastlink** as the data transmission type of your station.
-2. Copy the lines from [`secrets.yaml.example`](secrets.yaml.example) to your `secrets.yaml` and fill in your values. `awekas_user` is your user name, not the station number.
+2. Copy the lines from [`secrets.yaml.example`](secrets.yaml.example) to your `secrets.yaml` and fill in your values. `awekas_user` is your user name, not the station number. Choose your own `fallback_password` (8 to 63 characters) and `ota_password`.
 3. Open [`vevor-awekas.yml`](vevor-awekas.yml) and set `altitude_m` to the height of your BME280 above sea level in metres. With `-1`, air pressure is not sent.
 4. Flash the ESP32 and open the log.
 5. Note your station ID from the `[vevor_decoder]` lines, for example `[1A2B]`, and set it as `sensor_id: 0x1A2B`. This keeps a neighbour's station out of your data. The ID can change after a battery change.
@@ -66,6 +66,7 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 - AWEKAS asks for at least 60 seconds between uploads. The default is `upload_interval: 5min`.
 - The login is sent encrypted (HTTPS). It is still readable inside the compiled firmware, so never share your `.bin` file or your `secrets.yaml`.
 - Use a password that you do not use anywhere else.
+- `fallback_password` protects the WiFi network that the ESP32 opens when it cannot reach yours. `ota_password` protects firmware updates from ESPHome. If you used an earlier version, add both to your `secrets.yaml` before the next flash.
 
 ## Files
 
