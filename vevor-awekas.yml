@@ -8,7 +8,7 @@
 #
 # Required in secrets.yaml (never commit that file):
 #   wetterstation__encryption_key, wifi_ssid, wifi_password,
-#   awekas_user, awekas_pw
+#   fallback_password, ota_password, awekas_user, awekas_pw
 #
 # Setup guide: README.md
 
@@ -48,6 +48,7 @@ api:
 
 ota:
   - platform: esphome
+    password: !secret ota_password
 
 wifi:
   ssid: !secret wifi_ssid
@@ -55,6 +56,7 @@ wifi:
 
   ap:
     ssid: "Weather Station Fallback"
+    password: !secret fallback_password
 
 captive_portal:
 
