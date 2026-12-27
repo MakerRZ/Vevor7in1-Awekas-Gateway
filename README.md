@@ -12,7 +12,7 @@ Vevor outdoor sensor --868 MHz--> CC1101 + ESP32-C3 --HTTPS--> AWEKAS
 
 - Vevor 7-in-1 weather station
 - ESP32-C3, CC1101 (868 MHz) and BME280 (I2C address 0x76)
-- ESPHome 2026.2 or newer
+- ESPHome 2026.8 or newer
 - An AWEKAS account
 
 ## Wiring
