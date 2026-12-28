@@ -37,19 +37,41 @@ Vevor outdoor sensor --868 MHz--> CC1101 + ESP32-C3 --HTTPS--> AWEKAS
 ## Setup
 
 1. Register at AWEKAS and select **WU Fastlink** as the data transmission type of your station.
-2. Copy the lines from [`secrets.yaml.example`](secrets.yaml.example) to your `secrets.yaml` and fill in your values. `awekas_user` is your user name, not the station number. Choose your own `fallback_password` (8 to 63 characters) and `ota_password`.
-3. Open [`vevor-awekas.yml`](vevor-awekas.yml) and set `altitude_m` to the height of your BME280 above sea level in metres. With `-1`, air pressure is not sent.
+2. Copy the lines from [`secrets.yaml.example`](secrets.yaml.example) to your `secrets.yaml` and fill in your values. `awekas_user` is your user name, not the station number. Choose your own `ota_password`.
+3. **Set your station height:** open [`vevor-awekas.yml`](vevor-awekas.yml) and change `altitude_m`, see [Set your station height](#set-your-station-height). Otherwise the air pressure on AWEKAS is wrong.
 4. Flash the ESP32 and open the log.
-5. Note your station ID from the `[vevor_decoder]` lines, for example `[1A2B]`, and set it as `sensor_id: 0x1A2B`. This keeps a neighbour's station out of your data. The ID can change after a battery change.
+5. Note your station ID from the `[vevor7in1]` lines, for example `Station ID 0x1A2B`, and set it as `station_id: 0x1A2B`. This keeps a neighbour's station out of your data. The ID can change after a battery change.
+
+## Set your station height
+
+AWEKAS receives the air pressure reduced to sea level. For this, the ESP32 needs the height of your BME280 above sea level in metres:
+
+```yaml
+substitutions:
+  altitude_m: "250"   # your height in metres
+```
+
+- The default is `0`. The pressure is then sent as measured, which is only correct at sea level. It is about 1 hPa too low for every 8 metres of height, so about 30 hPa at 250 m.
+- You can find your height on a topographic map or in a map app. Add the floor if the BME280 is upstairs, about 3 metres each.
+- To check it, compare the air pressure on your AWEKAS station page with a weather station nearby. The values should differ by only a few hPa.
+- With `-1`, no air pressure is sent.
+
+The sensor "Air Pressure" in Home Assistant always shows the measured value without this conversion.
 
 ## Expected log messages
 
 | Message | Meaning |
 |---|---|
-| `[vevor_decoder] [1A2B] T=... H=...` | The station is being received |
+| `[vevor7in1] Station ID 0x1A2B ...` | The station is being received |
 | `[awekas] Server answered with HTTP 200` | AWEKAS answered; check the values on your station page |
+| `[awekas] Upload on, values: ...` | These values are being sent, your login data is not shown |
+| `[awekas] Upload off, values: ...` | The upload is paused, see [Pause the upload](#pause-the-upload) |
 | `[awekas] Upload failed` | The upload did not succeed; check internet access |
 | No `[awekas]` message | No valid time yet, or no telegram within the last 6 minutes |
+
+## Pause the upload
+
+The switch **AWEKAS Upload** is on after the first flash. Turn it off in Home Assistant or on the web page of the ESP32 to pause the upload. Reception continues, and the values are still written to the log. The ESP32 remembers the position after a restart, so do not forget to turn it on again.
 
 ## Transmitted values
 
@@ -63,10 +85,13 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 
 ## Notes
 
+- If the log shows `RX FIFO overflow` about every 20 seconds, the CC1101 is not read reliably. Keep `data_rate: 200kHz`, use short wires and check MISO, CSN, 3V3 and GND.
+- If telegrams are often missing, place the antenna upright and away from cables and metal, or move the receiver closer to a window.
 - AWEKAS asks for at least 60 seconds between uploads. The default is `upload_interval: 5min`.
 - The login is sent encrypted (HTTPS). It is still readable inside the compiled firmware, so never share your `.bin` file or your `secrets.yaml`.
 - Use a password that you do not use anywhere else.
-- `fallback_password` protects the WiFi network that the ESP32 opens when it cannot reach yours. `ota_password` protects firmware updates from ESPHome. If you used an earlier version, add both to your `secrets.yaml` before the next flash.
+- `ota_password` protects firmware updates from ESPHome. If you used an earlier version, add it to your `secrets.yaml` before the next flash.
+- If you change your WiFi name or password, flash the ESP32 again via USB.
 
 ## Files
 
@@ -74,14 +99,14 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 |---|---|
 | `vevor-awekas.yml` | ESPHome configuration |
 | `secrets.yaml.example` | Template for your login data |
-| `components/vevor_decoder/` | Decoder for the Vevor radio telegrams |
+| `components/vevor7in1_decoder/` | Decoder for the Vevor radio telegrams |
 
 ESPHome downloads the decoder from this repository automatically. You only need the configuration and your own `secrets.yaml`.
 
 ## Credits
 
-The Vevor decoder in `components/vevor_decoder` is taken unchanged from [esphome-vevor-7in1](https://github.com/parrel/esphome-vevor-7in1) by Parrel (MIT, see its [license](components/vevor_decoder/LICENSE)). The configuration also builds on the [rtl_433](https://github.com/merbanan/rtl_433) project.
+The Vevor decoder in `components/vevor7in1_decoder` is ported from [`vevor_7in1.c`](https://github.com/merbanan/rtl_433/blob/master/src/devices/vevor_7in1.c) of the [rtl_433](https://github.com/merbanan/rtl_433) project.
 
 ## License
 
-[MIT](LICENSE). The decoder has its own [MIT license](components/vevor_decoder/LICENSE).
+[MIT](LICENSE), except for the decoder: `components/vevor7in1_decoder` is licensed under [GPL-2.0-or-later](components/vevor7in1_decoder/COPYING), like rtl_433.

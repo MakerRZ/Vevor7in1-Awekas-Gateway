@@ -8,14 +8,15 @@
 #
 # Required in secrets.yaml (never commit that file):
 #   wetterstation__encryption_key, wifi_ssid, wifi_password,
-#   fallback_password, ota_password, awekas_user, awekas_pw
+#   ota_password, awekas_user, awekas_pw
 #
 # Setup guide: README.md
 
 substitutions:
-  # Height of the BME280 above sea level in metres.
-  # -1 = not set yet, air pressure is then not sent to AWEKAS.
-  altitude_m: "-1"
+  # SET THIS: height of your BME280 above sea level in metres, e.g. "250".
+  # With 0, the pressure is sent without conversion to sea level, which is
+  # about 1 hPa too low for every 8 metres of height. -1 = do not send pressure.
+  altitude_m: "0"
   # AWEKAS asks for at least 60 seconds between uploads.
   upload_interval: 5min
   # AWEKAS login: user name (not the station number) and password.
@@ -53,12 +54,6 @@ ota:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
-
-  ap:
-    ssid: "Weather Station Fallback"
-    password: !secret fallback_password
-
-captive_portal:
 
 web_server:
   port: 80
@@ -120,6 +115,21 @@ globals:
     type: int
     initial_value: '-1'
     restore_value: false
+
+  # Weather values of the current upload, without login data
+  - id: awekas_values
+    type: std::string
+    restore_value: false
+
+# Pauses the upload. On after the first flash, the last state survives a restart.
+# While it is off, the values are only written to the log.
+switch:
+  - platform: template
+    name: "AWEKAS Upload"
+    id: awekas_upload
+    icon: mdi:cloud-upload
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
 
 # --------------------------------------------------
 # I2C - BME280
@@ -280,80 +290,87 @@ interval:
                      id(telegram_received) &&
                      (millis() - id(last_telegram_ms) < 360000);
           then:
-            - http_request.get:
-                url: !lambda |-
-                  auto encode = [](const std::string &in) {
-                    std::string out;
-                    char buf[4];
-                    for (unsigned char c : in) {
-                      if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
-                        out += (char) c;
-                      } else {
-                        snprintf(buf, sizeof(buf), "%%%02X", c);
-                        out += buf;
-                      }
-                    }
-                    return out;
-                  };
+            - lambda: |-
+                char stamp[24];
+                id(ha_time).utcnow().strftime(stamp, sizeof(stamp), "%Y-%m-%d+%H:%M:%S");
+                std::string values = "&dateutc=";
+                values += stamp;
 
-                  std::string url = "https://ws.awekas.at/weatherstation/updateweatherstation.php";
-                  url += "?ID=" + encode(R"cred(${awekas_user})cred");
-                  url += "&PASSWORD=" + encode(R"cred(${awekas_pw})cred");
+                // Values without a valid reading are left out.
+                auto add = [&values](const char *key, float value, int decimals) {
+                  if (!std::isfinite(value))
+                    return;
+                  char buf[48];
+                  snprintf(buf, sizeof(buf), "&%s=%.*f", key, decimals, value);
+                  values += buf;
+                };
 
-                  char stamp[24];
-                  id(ha_time).utcnow().strftime(stamp, sizeof(stamp), "%Y-%m-%d+%H:%M:%S");
-                  url += "&dateutc=";
-                  url += stamp;
+                const float temp_c = id(outdoor_temperature).state;
+                add("tempf", temp_c * 1.8f + 32.0f, 2);
+                add("dewptf", id(outdoor_dew_point).state * 1.8f + 32.0f, 2);
+                add("humidity", id(outdoor_humidity).state, 0);
+                add("windspeedmph", id(wind_speed).state / 1.609344f, 2);
+                // Strongest gust since the last upload, but never from yesterday
+                const int today = id(ha_time).now().day_of_year;
+                const bool use_peak = id(gust_peak) >= 0.0f && id(gust_peak_day) == today;
+                const float gust = use_peak ? id(gust_peak) : id(wind_gust).state;
+                add("windgustmph", gust / 1.609344f, 2);
+                add("winddir", id(wind_direction).state, 0);
+                // Shortly after midnight the sensor still holds yesterday's rain
+                // until the next telegram arrives, so send zero in that case.
+                if (std::isfinite(id(rain_today).state))
+                  add("dailyrainin", id(rain_day) == today ? id(rain_today).state / 25.4f : 0.0f, 3);
+                add("UV", id(uv_index).state, 0);
+                // Approximation: 126.7 lux per W/m2 (sunlight)
+                add("solarradiation", id(illuminance).state / 126.7f, 1);
 
-                  // Values without a valid reading are left out.
-                  auto add = [&url](const char *key, float value, int decimals) {
-                    if (!std::isfinite(value))
-                      return;
-                    char buf[48];
-                    snprintf(buf, sizeof(buf), "&%s=%.*f", key, decimals, value);
-                    url += buf;
-                  };
+                // Reduce station pressure to sea level, hPa -> inHg
+                const float altitude = ${altitude_m};
+                if (altitude >= 0.0f) {
+                  const float lapse = 0.0065f * altitude;
+                  const float sea_level = id(bme280_pressure).state *
+                    powf(1.0f - lapse / (temp_c + lapse + 273.15f), -5.257f);
+                  add("baromin", sea_level / 33.8639f, 3);
+                }
+                id(awekas_values) = values;
+                ESP_LOGI("awekas", "Upload %s, values: %s", id(awekas_upload).state ? "on" : "off", values.c_str());
 
-                  const float temp_c = id(outdoor_temperature).state;
-                  add("tempf", temp_c * 1.8f + 32.0f, 2);
-                  add("dewptf", id(outdoor_dew_point).state * 1.8f + 32.0f, 2);
-                  add("humidity", id(outdoor_humidity).state, 0);
-                  add("windspeedmph", id(wind_speed).state / 1.609344f, 2);
-                  // Strongest gust since the last upload, but never from yesterday
-                  const int today = id(ha_time).now().day_of_year;
-                  const bool use_peak = id(gust_peak) >= 0.0f && id(gust_peak_day) == today;
-                  const float gust = use_peak ? id(gust_peak) : id(wind_gust).state;
-                  add("windgustmph", gust / 1.609344f, 2);
-                  add("winddir", id(wind_direction).state, 0);
-                  // Shortly after midnight the sensor still holds yesterday's rain
-                  // until the next telegram arrives, so send zero in that case.
-                  if (std::isfinite(id(rain_today).state))
-                    add("dailyrainin", id(rain_day) == today ? id(rain_today).state / 25.4f : 0.0f, 3);
-                  add("UV", id(uv_index).state, 0);
-                  // Approximation: 126.7 lux per W/m2 (sunlight)
-                  add("solarradiation", id(illuminance).state / 126.7f, 1);
+            - if:
+                condition:
+                  switch.is_on: awekas_upload
+                then:
+                  - http_request.get:
+                      url: !lambda |-
+                        auto encode = [](const std::string &in) {
+                          std::string out;
+                          char buf[4];
+                          for (unsigned char c : in) {
+                            if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+                              out += (char) c;
+                            } else {
+                              snprintf(buf, sizeof(buf), "%%%02X", c);
+                              out += buf;
+                            }
+                          }
+                          return out;
+                        };
 
-                  // Reduce station pressure to sea level, hPa -> inHg
-                  const float altitude = ${altitude_m};
-                  if (altitude >= 0.0f) {
-                    const float lapse = 0.0065f * altitude;
-                    const float sea_level = id(bme280_pressure).state *
-                      powf(1.0f - lapse / (temp_c + lapse + 273.15f), -5.257f);
-                    add("baromin", sea_level / 33.8639f, 3);
-                  }
-                  return url;
-                on_response:
-                  then:
-                    - lambda: |-
-                        ESP_LOGI("awekas", "Server answered with HTTP %d", response->status_code);
-                        if (response->status_code >= 200 && response->status_code < 300)
-                          id(gust_peak) = -1.0f;
-                on_error:
-                  then:
-                    - logger.log:
-                        level: WARN
-                        tag: awekas
-                        format: "Upload failed"
+                        std::string url = "https://ws.awekas.at/weatherstation/updateweatherstation.php";
+                        url += "?ID=" + encode(R"cred(${awekas_user})cred");
+                        url += "&PASSWORD=" + encode(R"cred(${awekas_pw})cred");
+                        return url + id(awekas_values);
+                      on_response:
+                        then:
+                          - lambda: |-
+                              ESP_LOGI("awekas", "Server answered with HTTP %d", response->status_code);
+                              if (response->status_code >= 200 && response->status_code < 300)
+                                id(gust_peak) = -1.0f;
+                      on_error:
+                        then:
+                          - logger.log:
+                              level: WARN
+                              tag: awekas
+                              format: "Upload failed"
 
 # --------------------------------------------------
 # VEVOR 7-IN-1 RECEPTION
@@ -367,7 +384,7 @@ external_components:
       path: components
     refresh: 0s
     components:
-      - vevor_decoder
+      - vevor7in1_decoder
 
 spi:
   clk_pin: GPIO4
@@ -379,8 +396,10 @@ cc1101:
   id: radio
   cs_pin: GPIO10
   gdo0_pin: GPIO1
+  # Slower than the default of 1 MHz, for reliable reading over jumper wires
+  data_rate: 200kHz
 
-  frequency: 868.40MHz
+  frequency: 868.35MHz
   modulation_type: 2-FSK
   symbol_rate: 11260
   fsk_deviation: 38kHz
@@ -393,10 +412,10 @@ cc1101:
   sync1: 0xCA
   sync0: 0x54
 
-vevor_decoder:
+vevor7in1_decoder:
   cc1101_id: radio
   # Set this once you have seen your station's id in the logs, so a neighbour's station cannot feed data into your sensors.
-  #sensor_id: 0x1A2B
+  #station_id: 0x1A2B
 
   temperature:
     name: "Outdoor Temperature"
