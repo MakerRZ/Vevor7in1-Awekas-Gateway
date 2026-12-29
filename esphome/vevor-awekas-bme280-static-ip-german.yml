@@ -17,7 +17,7 @@
 #
 # Benötigt in secrets.yaml (diese Datei niemals veröffentlichen):
 #   weatherstation__encryption_key, wifi_ssid, wifi_password,
-#   ota_password, awekas_user, awekas_pw
+#   awekas_user, awekas_pw
 
 substitutions:
   # Höhe des BME280 über dem Meeresspiegel in Metern.
@@ -33,7 +33,7 @@ substitutions:
 esphome:
   name: vevor-awekas-gateway
   friendly_name: Vevor AWEKAS Gateway
-  min_version: 2026.8.0
+  min_version: 2026.9.0
 
 esp32:
   board: esp32-c3-devkitm-1
@@ -58,7 +58,8 @@ api:
 
 ota:
   - platform: esphome
-    password: !secret ota_password
+    # Verschlüsselt mit dem Schlüssel aus dem api-Block oben
+    encryption:
 
 wifi:
   ssid: !secret wifi_ssid
