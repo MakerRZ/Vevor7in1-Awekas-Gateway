@@ -17,24 +17,18 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 
 ## Choose your version
 
-| | [`vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) | [`vevor-awekas-bme280.yml`](esphome/vevor-awekas-bme280.yml) | [`vevor-awekas-full.yml`](esphome/vevor-awekas-full.yml) | [`vevor-awekas.yml`](esphome/vevor-awekas.yml) |
-|:---|:---:|:---:|:---:|:---:|
-| Values of the outdoor station | yes | yes | yes | yes |
-| BME280 (indoor values, air pressure) | no | yes | yes | yes |
-| Dew point | no | no | yes | yes |
-| Rain in Home Assistant | total | total | total and daily | total and daily |
-| Rain sent to AWEKAS | total and daily | total and daily | total and daily | daily |
-| Web page of the ESP32 | no | yes | yes | yes |
+| | [`vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) | [`vevor-awekas-bme280.yml`](esphome/vevor-awekas-bme280.yml) | [`vevor-awekas-full.yml`](esphome/vevor-awekas-full.yml) |
+|:---|:---:|:---:|:---:|
+| Values of the outdoor station | yes | yes | yes |
+| BME280 (indoor values, air pressure) | no | yes | yes |
+| Dew point | no | no | yes |
+| Rain in Home Assistant | total | total | total and daily |
+| Rain sent to AWEKAS | total and daily | total and daily | total and daily |
+| Web page of the ESP32 | no | yes | yes |
 
 `vevor-awekas-basic.yml` needs no BME280 and no station height, so skip step 3 of the setup. It has no web page, so the upload can only be paused in Home Assistant.
 
-`vevor-awekas-full.yml` has the same sensors as `vevor-awekas.yml`, with these differences:
-
-- The device is called `vevor-awekas-gateway` instead of `weatherstation`. If you switch from `vevor-awekas.yml`, use the IP address of the ESP32 for the first wireless flash and check the entity names in Home Assistant.
-- The total rain is also sent to AWEKAS.
-- No air pressure is sent when the BME280 has not delivered a value for 6 minutes. `vevor-awekas.yml` keeps sending the last value.
-
-The sections below describe `vevor-awekas-full.yml` and `vevor-awekas.yml`. The other versions leave out the functions marked with "no" in the table.
+The sections below describe `vevor-awekas-full.yml`. The other versions leave out the functions marked with "no" in the table.
 
 ## Wiring
 
