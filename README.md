@@ -23,10 +23,10 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 | BME280 (indoor values, air pressure) | no | yes | yes |
 | Dew point | no | no | yes |
 | Rain in Home Assistant | total | total | total and daily |
-| Web page of the ESP32 | no | no | yes |
+| Web page of the ESP32 | no | yes | yes |
 | Upload interval | 90 seconds | 90 seconds | 5 minutes |
 
-`vevor-awekas-basic.yml` needs no BME280 and no station height, so skip step 3 of the setup. Without the web page, the upload can only be paused in Home Assistant.
+`vevor-awekas-basic.yml` needs no BME280 and no station height, so skip step 3 of the setup. It has no web page, so the upload can only be paused in Home Assistant.
 
 The sections below describe `vevor-awekas.yml`.
 
@@ -114,8 +114,8 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 | File | Purpose |
 |---|---|
 | `esphome/vevor-awekas-basic.yml` | Basic ESPHome configuration, outdoor station only |
-| `esphome/vevor-awekas-basic-bme280.yml` | Basic ESPHome configuration with BME280 |
-| `esphome/vevor-awekas.yml` | Full ESPHome configuration with BME280, dew point and web page |
+| `esphome/vevor-awekas-basic-bme280.yml` | Basic ESPHome configuration with BME280 and web page |
+| `esphome/vevor-awekas.yml` | Full ESPHome configuration with BME280, dew point, daily rainfall and web page |
 | `esphome/secrets.yaml.example` | Template for your login data |
 | `components/vevor7in1_decoder/` | Decoder for the Vevor radio telegrams |
 
