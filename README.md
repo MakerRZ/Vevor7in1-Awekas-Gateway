@@ -116,7 +116,6 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 | `esphome/vevor-awekas-basic.yml` | Basic ESPHome configuration, outdoor station only |
 | `esphome/vevor-awekas-bme280.yml` | ESPHome configuration with BME280 and web page |
 | `esphome/vevor-awekas-full.yml` | Full ESPHome configuration with BME280, dew point, daily rainfall and web page |
-| `esphome/vevor-awekas.yml` | Previous full ESPHome configuration |
 | `esphome/secrets.yaml.example` | Template for your login data |
 | `components/vevor7in1_decoder/` | Decoder for the Vevor radio telegrams |
 
