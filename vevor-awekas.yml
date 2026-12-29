@@ -43,7 +43,7 @@ logger:
 
 api:
   encryption:
-    key: !secret wetterstation__encryption_key
+    key: !secret weatherstation__encryption_key
   # Keep running (and uploading) when Home Assistant is not reachable.
   reboot_timeout: 0s
 

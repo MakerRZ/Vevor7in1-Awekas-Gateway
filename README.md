@@ -15,6 +15,21 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 - ESPHome 2026.8 or newer
 - An AWEKAS account
 
+## Choose your version
+
+| | [`vevor-awekas.yml`](vevor-awekas.yml) | [`esphome/vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) |
+|---|---|---|
+| Values of the outdoor station | yes | yes |
+| BME280 (indoor values, air pressure) | yes | no |
+| Dew point | yes | no |
+| Rain in Home Assistant | total and daily | total |
+| Web page of the ESP32 | yes | no |
+| Upload interval | 5 minutes | 90 seconds |
+
+The basic version needs no BME280 and no station height, so skip step 3 of the setup. Without the web page, the upload can only be paused in Home Assistant.
+
+The sections below describe `vevor-awekas.yml`.
+
 ## Wiring
 
 | CC1101 | ESP32-C3 |
@@ -91,13 +106,15 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 - The login is sent encrypted (HTTPS). It is still readable inside the compiled firmware, so never share your `.bin` file or your `secrets.yaml`.
 - Use a password that you do not use anywhere else.
 - `ota_password` protects firmware updates from ESPHome. If you used an earlier version, add it to your `secrets.yaml` before the next flash.
+- The secret `wetterstation__encryption_key` is now called `weatherstation__encryption_key`. If you used an earlier version, rename it in your `secrets.yaml` and keep the key itself.
 - If you change your WiFi name or password, flash the ESP32 again via USB.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `vevor-awekas.yml` | ESPHome configuration |
+| `vevor-awekas.yml` | ESPHome configuration with BME280 |
+| `esphome/vevor-awekas-basic.yml` | Basic ESPHome configuration, outdoor station only |
 | `secrets.yaml.example` | Template for your login data |
 | `components/vevor7in1_decoder/` | Decoder for the Vevor radio telegrams |
 
