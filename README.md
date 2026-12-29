@@ -17,7 +17,7 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 
 ## Choose your version
 
-| | [`vevor-awekas.yml`](vevor-awekas.yml) | [`esphome/vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) |
+| | [`vevor-awekas.yml`](esphome/vevor-awekas.yml) | [`esphome/vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) |
 |---|---|---|
 | Values of the outdoor station | yes | yes |
 | BME280 (indoor values, air pressure) | yes | no |
@@ -52,8 +52,8 @@ The sections below describe `vevor-awekas.yml`.
 ## Setup
 
 1. Register at AWEKAS and select **WU Fastlink** as the data transmission type of your station.
-2. Copy the lines from [`secrets.yaml.example`](secrets.yaml.example) to your `secrets.yaml` and fill in your values. `awekas_user` is your user name, not the station number. Choose your own `ota_password`.
-3. **Set your station height:** open [`vevor-awekas.yml`](vevor-awekas.yml) and change `altitude_m`, see [Set your station height](#set-your-station-height). Otherwise the air pressure on AWEKAS is wrong.
+2. Copy the lines from [`secrets.yaml.example`](esphome/secrets.yaml.example) to your `secrets.yaml` and fill in your values. `awekas_user` is your user name, not the station number. Choose your own `ota_password`.
+3. **Set your station height:** open [`vevor-awekas.yml`](esphome/vevor-awekas.yml) and change `altitude_m`, see [Set your station height](#set-your-station-height). Otherwise the air pressure on AWEKAS is wrong.
 4. Flash the ESP32 and open the log.
 5. Note your station ID from the `[vevor7in1]` lines, for example `Station ID 0x1A2B`, and set it as `station_id: 0x1A2B`. This keeps a neighbour's station out of your data. The ID can change after a battery change.
 
@@ -113,9 +113,9 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 
 | File | Purpose |
 |---|---|
-| `vevor-awekas.yml` | ESPHome configuration with BME280 |
+| `esphome/vevor-awekas.yml` | ESPHome configuration with BME280 |
 | `esphome/vevor-awekas-basic.yml` | Basic ESPHome configuration, outdoor station only |
-| `secrets.yaml.example` | Template for your login data |
+| `esphome/secrets.yaml.example` | Template for your login data |
 | `components/vevor7in1_decoder/` | Decoder for the Vevor radio telegrams |
 
 ESPHome downloads the decoder from this repository automatically. You only need the configuration and your own `secrets.yaml`.
