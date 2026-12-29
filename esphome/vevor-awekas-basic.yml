@@ -3,8 +3,9 @@
 # Receives the outdoor sensor with a CC1101 and uploads its values to AWEKAS.
 # Only the values of the outdoor station, no air pressure, no calculated sensors.
 #
-# Rain: Home Assistant and AWEKAS gets the total of the outdoor station, 
-# because the AWEKAS rain field expects a counter that restarts at midnight.
+# Rain: Home Assistant and AWEKAS get the total of the outdoor station.
+# AWEKAS also gets the rain since midnight, because its rain field expects
+# a counter that restarts at midnight.
 #
 # Weather data is uploaded to AWEKAS via HTTPS (see upload_interval).
 #
