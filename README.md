@@ -2,7 +2,7 @@
 
 Send the readings of a Vevor 7-in-1 weather station to AWEKAS with an ESP32 and ESPHome.
 
-The Vevor display only uploads to Weather Underground and Weathercloud. This configuration receives the outdoor sensor by radio and sends the readings directly from the ESP32 to [AWEKAS](https://www.awekas.at/). Home Assistant is supported but not required.
+The Vevor display only uploads to Weather Underground and Weathercloud. This configuration receives the outdoor sensor by radio and sends the readings directly from the ESP32 to [AWEKAS](https://www.awekas.at/). Air pressure can optionally be measured and transmitted using a suitable sensor (e.g. BME280) connected to the ESP32. Home Assistant is supported but not required.
 
 ```
 Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
