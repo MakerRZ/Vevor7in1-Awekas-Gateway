@@ -11,7 +11,8 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 ## What you need
 
 - Vevor 7-in-1 weather station
-- ESP32-C3, CC1101 (868 MHz) and BME280 (I2C address 0x76)
+- ESP32-C3 and CC1101 (868 MHz)
+- Optional: BME280 (I2C address 0x76) for the air pressure, not needed for `vevor-awekas-basic.yml`
 - ESPHome 2026.8 or newer
 - An AWEKAS account
 
@@ -92,7 +93,7 @@ The switch **AWEKAS Upload** is on after the first flash. Turn it off in Home As
 
 ## Transmitted values
 
-Temperature, dew point, humidity, wind speed, wind gust, wind direction, daily rainfall, UV index, solar radiation (estimated from illuminance) and air pressure (reduced to sea level).
+Temperature, dew point, humidity, wind speed, wind gust, wind direction, daily rainfall, total rain, UV index, solar radiation (estimated from illuminance) and air pressure (reduced to sea level).
 
 Daily rainfall is counted on the ESP32 and starts at zero on the day of the first flash.
 
@@ -106,6 +107,7 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 - If telegrams are often missing, place the antenna upright and away from cables and metal, or move the receiver closer to a window.
 - AWEKAS asks for at least 60 seconds between uploads. The default is `upload_interval: 90s`.
 - The login is sent encrypted (HTTPS). It is still readable inside the compiled firmware, so never share your `.bin` file or your `secrets.yaml`.
+- The output of `esphome config` shows your AWEKAS user name and password in plain text. Remove them before you post this output, for example in a GitHub issue.
 - Use a password that you do not use anywhere else.
 - `ota_password` protects firmware updates from ESPHome. If you used an earlier version, add it to your `secrets.yaml` before the next flash.
 - The secret `wetterstation__encryption_key` is now called `weatherstation__encryption_key`. If you used an earlier version, rename it in your `secrets.yaml` and keep the key itself.
