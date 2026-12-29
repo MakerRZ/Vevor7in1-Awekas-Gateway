@@ -1,4 +1,4 @@
-# CC1101 working, BME280 integrated.
+# Air CC1101 working, BME280 integrated.
 # BME280 measurements are updated after receiving a weather telegram.
 # BME280 temperature offset: 0°C.
 # Indoor dew point is calculated using BME280 values.
@@ -7,7 +7,7 @@
 # Weather data is uploaded to AWEKAS via HTTPS (see upload_interval).
 #
 # Required in secrets.yaml (never commit that file):
-#   wetterstation__encryption_key, wifi_ssid, wifi_password,
+#   weatherstation__encryption_key, wifi_ssid, wifi_password,
 #   ota_password, awekas_user, awekas_pw
 #
 # Setup guide: README.md
