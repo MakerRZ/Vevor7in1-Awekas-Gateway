@@ -28,6 +28,8 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 
 `vevor-awekas-basic.yml` needs no BME280 and no station height, so skip step 3 of the setup. It has no web page, so the upload can only be paused in Home Assistant.
 
+If you do not want the indoor values, comment out or delete the blocks `temperature:` and `humidity:` under `platform: bme280_i2c` in `vevor-awekas-bme280.yml`. Keep the `pressure:` block, the air pressure works without them. Do not do this in `vevor-awekas-full.yml`, because the indoor dew point is calculated from these values.
+
 The sections below describe `vevor-awekas-full.yml`. The other versions leave out the functions marked with "no" in the table.
 
 ## Wiring
