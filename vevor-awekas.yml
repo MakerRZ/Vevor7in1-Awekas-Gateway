@@ -19,7 +19,7 @@ substitutions:
   altitude_m: "0"
   # AWEKAS asks for at least 60 seconds between uploads.
   upload_interval: 5min
-  # AWEKAS login: user name (not the station number) and password.
+  # AWEKAS login: user name and password.
   awekas_user: !secret awekas_user
   awekas_pw: !secret awekas_pw
 
