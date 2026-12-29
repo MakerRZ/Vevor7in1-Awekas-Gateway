@@ -18,7 +18,7 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 ## Choose your version
 
 | | [`vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) | [`vevor-awekas-bme280.yml`](esphome/vevor-awekas-bme280.yml) | [`vevor-awekas-full.yml`](esphome/vevor-awekas-full.yml) | [`vevor-awekas.yml`](esphome/vevor-awekas.yml) |
-|---|---|---|---|---|
+|:---:|:---:|:---:|:---:|:---:|
 | Values of the outdoor station | yes | yes | yes | yes |
 | BME280 (indoor values, air pressure) | no | yes | yes | yes |
 | Dew point | no | no | yes | yes |
