@@ -24,7 +24,6 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 | Dew point | no | no | yes |
 | Rain in Home Assistant | total | total | total and daily |
 | Web page of the ESP32 | no | yes | yes |
-| Upload interval | 90 seconds | 90 seconds | 5 minutes |
 
 `vevor-awekas-basic.yml` needs no BME280 and no station height, so skip step 3 of the setup. It has no web page, so the upload can only be paused in Home Assistant.
 
@@ -102,7 +101,7 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 
 - If the log shows `RX FIFO overflow` about every 20 seconds, the CC1101 is not read reliably. Keep `data_rate: 200kHz`, use short wires and check MISO, CSN, 3V3 and GND.
 - If telegrams are often missing, place the antenna upright and away from cables and metal, or move the receiver closer to a window.
-- AWEKAS asks for at least 60 seconds between uploads. The default is `upload_interval: 5min`.
+- AWEKAS asks for at least 60 seconds between uploads. The default is `upload_interval: 90s`.
 - The login is sent encrypted (HTTPS). It is still readable inside the compiled firmware, so never share your `.bin` file or your `secrets.yaml`.
 - Use a password that you do not use anywhere else.
 - `ota_password` protects firmware updates from ESPHome. If you used an earlier version, add it to your `secrets.yaml` before the next flash.
