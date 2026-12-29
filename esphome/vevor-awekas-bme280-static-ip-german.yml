@@ -1,0 +1,492 @@
+# Vevor 7-in-1 AWEKAS Gateway - Version mit Luftdruck und Webseite
+#
+# Empfängt den Außensensor mit einem CC1101 und sendet seine Werte an AWEKAS.
+# Nur die Werte der Außenstation und der Luftdruck, berechnet wird nur "Regen heute".
+#
+# BME280: Nur der Luftdruck wird verwendet. Home Assistant und AWEKAS bekommen
+# beide den auf Meereshöhe umgerechneten Wert.
+# Der BME280 wird nach jedem empfangenen Wettertelegramm ausgelesen.
+#
+# Regen: Home Assistant und AWEKAS bekommen die Gesamtmenge der Außenstation.
+# Zusätzlich bekommen beide den Regen seit Mitternacht ("Regen heute"). Er wird
+# aus der Gesamtmenge berechnet und beginnt um Mitternacht wieder bei null.
+#
+# Webseite: zeigt alle Werte und den Upload-Schalter im lokalen Netzwerk.
+#
+# Die Wetterdaten werden per HTTPS an AWEKAS gesendet (siehe upload_interval).
+#
+# Benötigt in secrets.yaml (diese Datei niemals veröffentlichen):
+#   weatherstation__encryption_key, wifi_ssid, wifi_password,
+#   awekas_user, awekas_pw
+
+substitutions:
+  # Höhe des BME280 über dem Meeresspiegel in Metern.
+  # Bei 0 wird der Luftdruck nicht auf Meereshöhe umgerechnet und ist dann etwa
+  # 1 hPa je 8 Höhenmeter zu niedrig. -1 = Luftdruck nicht senden.
+  altitude_m: "302"
+  # AWEKAS verlangt mindestens 60 Sekunden Abstand zwischen zwei Uploads.
+  upload_interval: 90s
+  # AWEKAS-Zugangsdaten: Benutzername und Passwort.
+  awekas_user: !secret awekas_user
+  awekas_pw: !secret awekas_pw
+
+esphome:
+  name: vevor-awekas-gateway
+  friendly_name: Vevor AWEKAS Gateway
+  min_version: 2026.9.0
+
+esp32:
+  board: esp32-c3-devkitm-1
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  logs:
+    # Diese Meldungen können die vollständige URL samt Passwort enthalten.
+    http_request: NONE
+    http_request.idf: NONE
+    # Blendet Rohdaten und Funkrauschen aus. Zur Fehlersuche auf DEBUG stellen.
+    vevor7in1: INFO
+
+api:
+  encryption:
+    key: !secret weatherstation__encryption_key
+  # Weiterlaufen (und weiter senden), wenn Home Assistant nicht erreichbar ist.
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    # Verschlüsselt mit dem Schlüssel aus dem api-Block oben
+    encryption:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Feste Adresse. Der Router dient auch als DNS-Server, der nötig ist, um
+  # AWEKAS und die Zeitserver zu erreichen.
+  manual_ip:
+    static_ip: 192.168.3.25
+    gateway: 192.168.3.1
+    subnet: 255.255.255.0
+    dns1: 192.168.3.1
+
+# Webseite des ESP32, http://192.168.3.25 öffnen
+# Ohne Anmeldung: Jeder in deinem Netzwerk kann sie sehen und den Schalter bedienen.
+web_server:
+  port: 80
+  version: 2
+  ota: false
+
+http_request:
+  verify_ssl: true
+  buffer_size_tx: 1024
+
+time:
+  - platform: sntp
+    id: ha_time
+    timezone: Europe/Berlin
+    servers:
+      - de.pool.ntp.org
+      - pool.ntp.org
+      - time.google.com
+
+globals:
+  - id: last_telegram_ms
+    type: uint32_t
+    initial_value: '0'
+    restore_value: false
+
+  - id: telegram_received
+    type: bool
+    initial_value: 'false'
+    restore_value: false
+
+  # Zeitpunkt der letzten BME280-Messung, damit kein veralteter Luftdruck gesendet wird
+  - id: last_pressure_ms
+    type: uint32_t
+    initial_value: '0'
+    restore_value: false
+
+  # Regen seit Mitternacht für "Regen heute" und AWEKAS, bleibt bei Neustart erhalten
+  - id: rain_day_sum
+    type: float
+    initial_value: '0.0'
+    restore_value: true
+
+  - id: rain_last_total
+    type: float
+    initial_value: '-1.0'
+    restore_value: true
+
+  - id: rain_day
+    type: int
+    initial_value: '-1'
+    restore_value: true
+
+  # Stärkste Böe seit dem letzten erfolgreichen Upload, -1 = noch keine
+  - id: gust_peak
+    type: float
+    initial_value: '-1.0'
+    restore_value: false
+
+  - id: gust_peak_ms
+    type: uint32_t
+    initial_value: '0'
+    restore_value: false
+
+  - id: gust_peak_day
+    type: int
+    initial_value: '-1'
+    restore_value: false
+
+  # Wetterwerte des aktuellen Uploads, ohne Zugangsdaten
+  - id: awekas_values
+    type: std::string
+    restore_value: false
+
+# Pausiert den Upload. Nach dem ersten Flashen an, der letzte Zustand bleibt bei Neustart erhalten.
+# Solange er aus ist, werden die Werte nur ins Log geschrieben.
+switch:
+  - platform: template
+    name: "AWEKAS Upload"
+    id: awekas_upload
+    icon: mdi:cloud-upload
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+# --------------------------------------------------
+# BME280 - LUFTDRUCK
+# --------------------------------------------------
+
+i2c:
+  sda: GPIO8
+  scl: GPIO6
+  frequency: 50kHz
+  scan: true
+
+sensor:
+  - platform: bme280_i2c
+    id: bme280_sensor
+    address: 0x76
+    # Wird nach jedem empfangenen Wettertelegramm aktualisiert, siehe temperature unten
+    update_interval: never
+
+    # Messwert am Standort, nur intern. Angezeigt wird "Luftdruck" unten.
+    pressure:
+      id: bme280_pressure
+      internal: true
+      oversampling: 16x
+      filters:
+        - offset: 0.0
+      on_value:
+        then:
+          - lambda: |-
+              id(last_pressure_ms) = millis();
+
+              // Auf Meereshöhe umrechnen. Bei altitude_m = -1 bleibt es beim Messwert.
+              const float altitude = ${altitude_m};
+              const float temp_c = id(outdoor_temperature).state;
+              if (altitude < 0.0f) {
+                id(sea_level_pressure).publish_state(x);
+              } else if (std::isfinite(temp_c)) {
+                const float lapse = 0.0065f * altitude;
+                id(sea_level_pressure).publish_state(
+                  x * powf(1.0f - lapse / (temp_c + lapse + 273.15f), -5.257f));
+              }
+
+  # Luftdruck auf Meereshöhe, für Home Assistant, Webseite und AWEKAS
+  - platform: template
+    name: "Luftdruck"
+    id: sea_level_pressure
+    device_class: atmospheric_pressure
+    state_class: measurement
+    unit_of_measurement: hPa
+    accuracy_decimals: 1
+    update_interval: never
+
+  # Regen seit Mitternacht. Wird nach jedem Regenwert aktualisiert und zusätzlich
+  # jede Minute, damit er um Mitternacht auch ohne neues Telegramm auf null geht.
+  - platform: template
+    name: "Regen heute"
+    id: rain_today
+    icon: mdi:weather-rainy
+    device_class: precipitation
+    state_class: total_increasing
+    unit_of_measurement: mm
+    accuracy_decimals: 1
+    update_interval: 60s
+    lambda: |-
+      auto now = id(ha_time).now();
+      if (!now.is_valid() || id(rain_last_total) < 0.0f)
+        return {};
+      return id(rain_day) == now.day_of_year ? id(rain_day_sum) : 0.0f;
+
+# --------------------------------------------------
+# STATUSSENSOREN
+# --------------------------------------------------
+
+binary_sensor:
+  - platform: template
+    name: "Wettertelegramm Empfang"
+    id: telegram_status
+    device_class: connectivity
+
+text_sensor:
+  - platform: template
+    name: "Letztes Wettertelegramm"
+    id: last_telegram
+    icon: mdi:clock-check-outline
+    update_interval: never
+
+interval:
+  # ------------------------------------------------
+  # STATUS DES TELEGRAMMEMPFANGS
+  # ------------------------------------------------
+  - interval: 10s
+    then:
+      - lambda: |-
+          bool reception_ok =
+            id(telegram_received) &&
+            (millis() - id(last_telegram_ms) < 360000);
+
+          id(telegram_status).publish_state(reception_ok);
+
+  # ------------------------------------------------
+  # AWEKAS-UPLOAD
+  # ------------------------------------------------
+  - interval: ${upload_interval}
+    startup_delay: 30s
+    then:
+      - if:
+          condition:
+            # Nur mit gültiger Uhrzeit und einem Telegramm der letzten 6 Minuten senden.
+            lambda: |-
+              return id(ha_time).utcnow().is_valid() &&
+                     id(telegram_received) &&
+                     (millis() - id(last_telegram_ms) < 360000);
+          then:
+            - lambda: |-
+                char stamp[24];
+                id(ha_time).utcnow().strftime(stamp, sizeof(stamp), "%Y-%m-%d+%H:%M:%S");
+                std::string values = "&dateutc=";
+                values += stamp;
+
+                // Werte ohne gültige Messung werden weggelassen.
+                auto add = [&values](const char *key, float value, int decimals) {
+                  if (!std::isfinite(value))
+                    return;
+                  char buf[48];
+                  snprintf(buf, sizeof(buf), "&%s=%.*f", key, decimals, value);
+                  values += buf;
+                };
+
+                const float temp_c = id(outdoor_temperature).state;
+                add("tempf", temp_c * 1.8f + 32.0f, 2);
+                add("humidity", id(outdoor_humidity).state, 0);
+                add("windspeedmph", id(wind_speed).state / 1.609344f, 2);
+                // Stärkste Böe seit dem letzten Upload, aber nie eine von gestern
+                const int today = id(ha_time).now().day_of_year;
+                const bool use_peak = id(gust_peak) >= 0.0f && id(gust_peak_day) == today;
+                const float gust = use_peak ? id(gust_peak) : id(wind_gust).state;
+                add("windgustmph", gust / 1.609344f, 2);
+                add("winddir", id(wind_direction).state, 0);
+                if (std::isfinite(id(rain_total).state)) {
+                  // Gesamtmenge der Außenstation
+                  add("totalrainin", id(rain_total).state / 25.4f, 3);
+                  // Regen seit Mitternacht. Bis zum ersten Telegramm des neuen Tages
+                  // gehört die Summe noch zu gestern, deshalb wird null gesendet.
+                  add("dailyrainin", id(rain_day) == today ? id(rain_day_sum) / 25.4f : 0.0f, 3);
+                }
+                add("UV", id(uv_index).state, 0);
+                // Näherung: 126,7 Lux je W/m2 (Sonnenlicht)
+                add("solarradiation", id(illuminance).state / 126.7f, 1);
+
+                // Luftdruck auf Meereshöhe, hPa -> inHg. Entfällt, wenn der BME280
+                // seit 6 Minuten keinen Wert geliefert hat.
+                const float altitude = ${altitude_m};
+                if (altitude >= 0.0f && millis() - id(last_pressure_ms) < 360000)
+                  add("baromin", id(sea_level_pressure).state / 33.8639f, 3);
+
+                id(awekas_values) = values;
+                ESP_LOGI("awekas", "Upload %s, Werte: %s", id(awekas_upload).state ? "an" : "aus", values.c_str());
+
+            - if:
+                condition:
+                  switch.is_on: awekas_upload
+                then:
+                  - http_request.get:
+                      url: !lambda |-
+                        auto encode = [](const std::string &in) {
+                          std::string out;
+                          char buf[4];
+                          for (unsigned char c : in) {
+                            if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+                              out += (char) c;
+                            } else {
+                              snprintf(buf, sizeof(buf), "%%%02X", c);
+                              out += buf;
+                            }
+                          }
+                          return out;
+                        };
+
+                        std::string url = "https://ws.awekas.at/weatherstation/updateweatherstation.php";
+                        url += "?ID=" + encode(R"cred(${awekas_user})cred");
+                        url += "&PASSWORD=" + encode(R"cred(${awekas_pw})cred");
+                        return url + id(awekas_values);
+                      on_response:
+                        then:
+                          - lambda: |-
+                              ESP_LOGI("awekas", "Server antwortet mit HTTP %d", response->status_code);
+                              if (response->status_code >= 200 && response->status_code < 300)
+                                id(gust_peak) = -1.0f;
+                      on_error:
+                        then:
+                          - logger.log:
+                              level: WARN
+                              tag: awekas
+                              format: "Upload fehlgeschlagen"
+
+# --------------------------------------------------
+# EMPFANG VEVOR 7-IN-1
+# --------------------------------------------------
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/MakerRZ/Vevor7in1-Awekas-Gateway.git
+      ref: v1.0.0
+      path: components
+    refresh: 0s
+    components:
+      - vevor7in1_decoder
+
+spi:
+  clk_pin: GPIO4
+  miso_pin: GPIO5
+  mosi_pin: GPIO2
+  interface: hardware
+
+cc1101:
+  id: radio
+  cs_pin: GPIO10
+  gdo0_pin: GPIO1
+  # Langsamer als der Standard von 1 MHz, für sicheres Auslesen über Steckbrücken
+  data_rate: 200kHz
+
+  frequency: 868.40MHz
+  modulation_type: 2-FSK
+  symbol_rate: 11260
+  fsk_deviation: 38kHz
+  filter_bandwidth: 203kHz
+  foc_bs_cs_gate: false
+
+  packet_mode: true
+  packet_length: 21
+
+  sync1: 0xCA
+  sync0: 0x54
+
+vevor7in1_decoder:
+  cc1101_id: radio
+  # ID deiner Station aus dem Log, damit keine Nachbarstation Werte einspeisen kann. Kann sich nach einem Batteriewechsel ändern.
+  station_id: 0xF870
+
+  temperature:
+    name: "Außentemperatur"
+    id: outdoor_temperature
+    on_value:
+      then:
+        - lambda: |-
+            id(last_telegram_ms) = millis();
+            id(telegram_received) = true;
+
+        - text_sensor.template.publish:
+            id: last_telegram
+            state: !lambda |-
+              auto now = id(ha_time).now();
+
+              if (!now.is_valid())
+                return std::string("Uhrzeit nicht synchronisiert");
+
+              return now.strftime("%H:%M:%S");
+
+        # BME280 nach jedem empfangenen Wettertelegramm auslesen
+        - component.update: bme280_sensor
+
+  humidity:
+    name: "Außenluftfeuchtigkeit"
+    id: outdoor_humidity
+
+  wind_speed:
+    name: "Windgeschwindigkeit"
+    id: wind_speed
+
+  wind_gust:
+    name: "Windboe"
+    id: wind_gust
+    on_value:
+      then:
+        - lambda: |-
+            // Stärkste Böe merken, bis sie gesendet wurde. Neu beginnen an einem
+            // neuen Tag oder wenn der Höchstwert älter als 15 Minuten ist.
+            const int today = id(ha_time).now().day_of_year;
+            const bool outdated = id(gust_peak_day) != today ||
+                                  millis() - id(gust_peak_ms) > 900000;
+            if (id(gust_peak) < 0.0f || outdated || x > id(gust_peak)) {
+              id(gust_peak) = x;
+              id(gust_peak_ms) = millis();
+              id(gust_peak_day) = today;
+            }
+
+  wind_direction:
+    name: "Windrichtung"
+    id: wind_direction
+
+  # Gesamtregen, wie ihn die Außenstation zählt
+  rain:
+    name: "Gesamtregen"
+    id: rain_total
+    on_value:
+      then:
+        - lambda: |-
+            auto now = id(ha_time).now();
+            if (!now.is_valid())
+              return;
+
+            // Neuer Tag: wieder bei null beginnen
+            if (id(rain_day) != now.day_of_year) {
+              id(rain_day) = now.day_of_year;
+              id(rain_day_sum) = 0.0f;
+            }
+
+            // Zuwachs seit dem letzten Telegramm addieren. Nach einem Batteriewechsel
+            // beginnt der Zähler bei null, ein kleinerer Wert setzt daher eine neue Basis.
+            if (id(rain_last_total) >= 0.0f && x > id(rain_last_total))
+              id(rain_day_sum) += x - id(rain_last_total);
+            id(rain_last_total) = x;
+
+        # "Regen heute" sofort aktualisieren
+        - component.update: rain_today
+
+  uv_index:
+    name: "UV-Index"
+    id: uv_index
+
+  illuminance:
+    name: "Beleuchtungsstärke"
+    id: illuminance
+
+  battery_low:
+    name: "Batterie-Status"
+
+  rssi:
+    name: "Signalstärke"
+
+  frequency_offset:
+    name: "Frequenzabweichung"
+
+  link_quality:
+    name: "Empfangsqualität"
