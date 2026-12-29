@@ -13,7 +13,7 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 - Vevor 7-in-1 weather station
 - ESP32-C3 and CC1101 (868 MHz)
 - Optional: BME280 (I2C address 0x76) for the air pressure, not needed for `vevor-awekas-basic.yml`
-- ESPHome 2026.8 or newer
+- ESPHome 2026.9 or newer
 - An AWEKAS account
 
 ## Choose your version
@@ -55,10 +55,19 @@ The sections below describe `vevor-awekas-full.yml`. The other versions leave ou
 ## Setup
 
 1. Register at AWEKAS and select **WU Fastlink** as the data transmission type of your station.
-2. Copy the lines from [`secrets.yaml.example`](esphome/secrets.yaml.example) to your `secrets.yaml` and fill in your values. `awekas_user` is your user name, not the station number. Choose your own `ota_password`.
+2. Copy the lines from [`secrets.yaml.example`](esphome/secrets.yaml.example) to your `secrets.yaml` and fill in your values. `awekas_user` is your user name, not the station number.
 3. **Set your station height:** open your configuration and change `altitude_m`, see [Set your station height](#set-your-station-height). Otherwise the air pressure on AWEKAS is wrong.
 4. Flash the ESP32 and open the log.
 5. Note your station ID from the `[vevor7in1]` lines, for example `Station ID 0x1A2B`, and set it as `station_id: 0x1A2B`. This keeps a neighbour's station out of your data. The ID can change after a battery change.
+
+## Update from a version with `ota_password`
+
+Firmware updates over WiFi are now encrypted with your `weatherstation__encryption_key` instead of being protected by a password. If your ESP32 still runs a version with `ota_password`, updating it over WiFi takes two steps:
+
+1. Keep your old YAML with `password: !secret ota_password` and install it once more with ESPHome 2026.9.0 or newer. The log then shows `Encryption: offered, plaintext accepted`.
+2. Switch to the new YAML and install it. The log then shows `Encryption: required`. After that you can delete `ota_password` from your secrets if no other device uses it.
+
+If you flash via USB, you can install the new YAML directly.
 
 ## Set your station height
 
@@ -109,7 +118,7 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 - The login is sent encrypted (HTTPS). It is still readable inside the compiled firmware, so never share your `.bin` file or your `secrets.yaml`.
 - The output of `esphome config` shows your AWEKAS user name and password in plain text. Remove them before you post this output, for example in a GitHub issue.
 - Use a password that you do not use anywhere else.
-- `ota_password` protects firmware updates from ESPHome. If you used an earlier version, add it to your `secrets.yaml` before the next flash.
+- `ota_password` is no longer used. If you used an earlier version, see [Update from a version with `ota_password`](#update-from-a-version-with-ota_password) before the next flash.
 - The secret `wetterstation__encryption_key` is now called `weatherstation__encryption_key`. If you used an earlier version, rename it in your `secrets.yaml` and keep the key itself.
 - If you change your WiFi name or password, flash the ESP32 again via USB.
 
