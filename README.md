@@ -17,7 +17,7 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 
 ## Choose your version
 
-| | [`vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) | [`vevor-awekas-basic-bme280.yml`](esphome/vevor-awekas-basic-bme280.yml) | [`vevor-awekas.yml`](esphome/vevor-awekas.yml) |
+| | [`vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) | [`vevor-awekas-bme280.yml`](esphome/vevor-awekas-bme280.yml) | [`vevor-awekas.yml`](esphome/vevor-awekas.yml) |
 |---|---|---|---|
 | Values of the outdoor station | yes | yes | yes |
 | BME280 (indoor values, air pressure) | no | yes | yes |
@@ -114,7 +114,7 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 | File | Purpose |
 |---|---|
 | `esphome/vevor-awekas-basic.yml` | Basic ESPHome configuration, outdoor station only |
-| `esphome/vevor-awekas-basic-bme280.yml` | Basic ESPHome configuration with BME280 and web page |
+| `esphome/vevor-awekas-bme280.yml` | ESPHome configuration with BME280 and web page |
 | `esphome/vevor-awekas.yml` | Full ESPHome configuration with BME280, dew point, daily rainfall and web page |
 | `esphome/secrets.yaml.example` | Template for your login data |
 | `components/vevor7in1_decoder/` | Decoder for the Vevor radio telegrams |

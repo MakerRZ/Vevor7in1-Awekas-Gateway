@@ -1,4 +1,4 @@
-# Vevor 7-in-1 AWEKAS Gateway - basic version with BME280 and web page
+# Vevor 7-in-1 AWEKAS Gateway - version with BME280 and web page
 #
 # Receives the outdoor sensor with a CC1101 and uploads its values to AWEKAS.
 # Only the values of the outdoor station and the BME280, no calculated sensors.
