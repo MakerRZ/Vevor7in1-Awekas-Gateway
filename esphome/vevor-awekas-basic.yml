@@ -1,11 +1,10 @@
 # Vevor 7-in-1 AWEKAS Gateway - basic version
 #
 # Receives the outdoor sensor with a CC1101 and uploads its values to AWEKAS.
-# Only the values of the outdoor station, no calculated sensors.
+# Only the values of the outdoor station, no airpreassure, no calculated sensors.
 #
-# Rain: Home Assistant gets the total of the outdoor station. AWEKAS gets the
-# same total and the rain since midnight, because its rain field expects a
-# counter that restarts at midnight.
+# Rain: Home Assistant and AWEKAS gets the total of the outdoor station, 
+# because the AWEKAS rain field expects a counter that restarts at midnight.
 #
 # Weather data is uploaded to AWEKAS via HTTPS (see upload_interval).
 #
