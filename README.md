@@ -17,16 +17,16 @@ Vevor outdoor sensor (868 MHz) -> CC1101/BME280+ESP32-C3 -> AWEKAS
 
 ## Choose your version
 
-| | [`vevor-awekas.yml`](esphome/vevor-awekas.yml) | [`esphome/vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) |
-|---|---|---|
-| Values of the outdoor station | yes | yes |
-| BME280 (indoor values, air pressure) | yes | no |
-| Dew point | yes | no |
-| Rain in Home Assistant | total and daily | total |
-| Web page of the ESP32 | yes | no |
-| Upload interval | 5 minutes | 90 seconds |
+| | [`vevor-awekas-basic.yml`](esphome/vevor-awekas-basic.yml) | [`vevor-awekas-basic-bme280.yml`](esphome/vevor-awekas-basic-bme280.yml) | [`vevor-awekas.yml`](esphome/vevor-awekas.yml) |
+|---|---|---|---|
+| Values of the outdoor station | yes | yes | yes |
+| BME280 (indoor values, air pressure) | no | yes | yes |
+| Dew point | no | no | yes |
+| Rain in Home Assistant | total | total | total and daily |
+| Web page of the ESP32 | no | no | yes |
+| Upload interval | 90 seconds | 90 seconds | 5 minutes |
 
-The basic version needs no BME280 and no station height, so skip step 3 of the setup. Without the web page, the upload can only be paused in Home Assistant.
+`vevor-awekas-basic.yml` needs no BME280 and no station height, so skip step 3 of the setup. Without the web page, the upload can only be paused in Home Assistant.
 
 The sections below describe `vevor-awekas.yml`.
 
@@ -53,7 +53,7 @@ The sections below describe `vevor-awekas.yml`.
 
 1. Register at AWEKAS and select **WU Fastlink** as the data transmission type of your station.
 2. Copy the lines from [`secrets.yaml.example`](esphome/secrets.yaml.example) to your `secrets.yaml` and fill in your values. `awekas_user` is your user name, not the station number. Choose your own `ota_password`.
-3. **Set your station height:** open [`vevor-awekas.yml`](esphome/vevor-awekas.yml) and change `altitude_m`, see [Set your station height](#set-your-station-height). Otherwise the air pressure on AWEKAS is wrong.
+3. **Set your station height:** open your configuration and change `altitude_m`, see [Set your station height](#set-your-station-height). Otherwise the air pressure on AWEKAS is wrong.
 4. Flash the ESP32 and open the log.
 5. Note your station ID from the `[vevor7in1]` lines, for example `Station ID 0x1A2B`, and set it as `station_id: 0x1A2B`. This keeps a neighbour's station out of your data. The ID can change after a battery change.
 
@@ -113,8 +113,9 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 
 | File | Purpose |
 |---|---|
-| `esphome/vevor-awekas.yml` | ESPHome configuration with BME280 |
 | `esphome/vevor-awekas-basic.yml` | Basic ESPHome configuration, outdoor station only |
+| `esphome/vevor-awekas-basic-bme280.yml` | Basic ESPHome configuration with BME280 |
+| `esphome/vevor-awekas.yml` | Full ESPHome configuration with BME280, dew point and web page |
 | `esphome/secrets.yaml.example` | Template for your login data |
 | `components/vevor7in1_decoder/` | Decoder for the Vevor radio telegrams |
 
