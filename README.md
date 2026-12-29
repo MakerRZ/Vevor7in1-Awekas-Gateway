@@ -123,7 +123,7 @@ The day changes at midnight in the time zone set under `time:` (default `Europe/
 | `esphome/secrets.yaml.example` | Template for your login data |
 | `components/vevor7in1_decoder/` | Decoder for the Vevor radio telegrams |
 
-ESPHome downloads the decoder from this repository automatically. You only need the configuration and your own `secrets.yaml`.
+ESPHome downloads the decoder from this repository automatically. The line `ref: v1.0.0` in the configuration sets which version is used, so later changes in this repository do not affect your build. You only need the configuration and your own `secrets.yaml`.
 
 ## Credits
 
